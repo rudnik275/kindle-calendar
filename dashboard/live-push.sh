@@ -79,11 +79,13 @@ fetch_weather() {
   local now last; now=$(date +%s); last=$(cat "$STATE/weather-ts" 2>/dev/null || echo 0)
   [ $((now - last)) -lt "$WEATHER_EVERY" ] && return 0
   local json out
-  json=$(curl -sf -m 10 "https://api.open-meteo.com/v1/forecast?latitude=$WEATHER_LAT&longitude=$WEATHER_LON&current=temperature_2m,apparent_temperature" 2>/dev/null) || { log "weather: fetch failed"; return 1; }
+  # weather_code (WMO) + is_day — для іконки погоди в шаблоні
+  json=$(curl -sf -m 10 "https://api.open-meteo.com/v1/forecast?latitude=$WEATHER_LAT&longitude=$WEATHER_LON&current=temperature_2m,apparent_temperature,weather_code,is_day" 2>/dev/null) || { log "weather: fetch failed"; return 1; }
   out=$(printf '%s' "$json" | python3 -c '
 import sys, json
 c = json.load(sys.stdin)["current"]
-print("window.DASH_WEATHER = { temp: %s, feels: %s };" % (c["temperature_2m"], c["apparent_temperature"]))
+print("window.DASH_WEATHER = { temp: %s, feels: %s, code: %d, day: %d };" % (
+    c["temperature_2m"], c["apparent_temperature"], c["weather_code"], c["is_day"]))
 ' 2>/dev/null) || { log "weather: parse failed"; return 1; }
   printf '%s\n' "$out" > "$DIR/local-weather.js.tmp" && mv "$DIR/local-weather.js.tmp" "$DIR/local-weather.js"
   echo "$now" > "$STATE/weather-ts"
@@ -91,11 +93,13 @@ print("window.DASH_WEATHER = { temp: %s, feels: %s };" % (c["temperature_2m"], c
 }
 
 fetch_rates() {
-  # Долар у обмінниках Києва -> local-rates.js (атомарно; без інтернету
-  # лишається останнє значення). Джерело — JSON-LD (schema.org) зі сторінки
-  # minfin «курс у Києві»: «Средний наличный курс» = середнє по обмінниках.
-  # Розмітка для пошуковиків, тому стабільніша за HTML-верстку. Фолбек —
-  # API monobank (безкоштовне, без ключа; курс близький до готівкового).
+  # Долар і євро в обмінниках Києва -> local-rates.js (атомарно; без
+  # інтернету лишається останнє значення). Джерело — JSON-LD (schema.org) зі
+  # сторінки minfin «курс у Києві»: «Средний наличный курс» = середнє по
+  # обмінниках; USD і EUR лежать в одній розмітці. Розмітка для пошуковиків,
+  # тому стабільніша за HTML-верстку. Фолбек — API monobank (безкоштовне, без
+  # ключа; курс близький до готівкового). Обовʼязковий лише USD: без EUR
+  # шаблон просто не малює другу пігулку.
   local now last; now=$(date +%s); last=$(cat "$STATE/rates-ts" 2>/dev/null || echo 0)
   [ $((now - last)) -lt "$RATES_EVERY" ] && return 0
   local out
@@ -105,31 +109,36 @@ html = sys.stdin.read()
 for m in re.finditer(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", html, re.S):
     try: data = json.loads(m.group(1))
     except ValueError: continue
-    stack = [data]; buy = sell = None
+    stack = [data]; rates = {"USD": {}, "EUR": {}}
     while stack:
         node = stack.pop()
         if isinstance(node, dict):
+            cur = node.get("currency")
             if (node.get("@type") == "ExchangeRateSpecification"
-                    and node.get("currency") == "USD"
-                    and "наличн" in node.get("name", "")):
+                    and cur in rates and "наличн" in node.get("name", "")):
                 price = float(node["currentExchangeRate"]["price"])
-                if "покупки" in node.get("description", ""): buy = price
-                elif "продажи" in node.get("description", ""): sell = price
+                if "покупки" in node.get("description", ""): rates[cur]["buy"] = price
+                elif "продажи" in node.get("description", ""): rates[cur]["sell"] = price
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)
-    if buy and sell:
-        print("window.DASH_RATES = { usd: { buy: %.2f, sell: %.2f }, source: \"minfin/kyiv\" };" % (buy, sell))
+    parts = ["%s: { buy: %.2f, sell: %.2f }" % (c.lower(), r["buy"], r["sell"])
+             for c, r in rates.items() if "buy" in r and "sell" in r]
+    if "buy" in rates["USD"] and "sell" in rates["USD"]:
+        print("window.DASH_RATES = { %s, source: \"minfin/kyiv\" };" % ", ".join(parts))
         sys.exit(0)
 sys.exit(1)
 ' 2>/dev/null)
   if [ -z "$out" ]; then
     out=$(curl -sf -m 10 "https://api.monobank.ua/bank/currency" 2>/dev/null | python3 -c '
 import sys, json
+want = {840: "usd", 978: "eur"}; got = {}
 for r in json.load(sys.stdin):
-    if r.get("currencyCodeA") == 840 and r.get("currencyCodeB") == 980:
-        print("window.DASH_RATES = { usd: { buy: %.2f, sell: %.2f }, source: \"monobank\" };" % (r["rateBuy"], r["rateSell"]))
-        break
+    k = want.get(r.get("currencyCodeA"))
+    if k and r.get("currencyCodeB") == 980 and "rateBuy" in r and "rateSell" in r:
+        got[k] = "%s: { buy: %.2f, sell: %.2f }" % (k, r["rateBuy"], r["rateSell"])
+if "usd" in got:
+    print("window.DASH_RATES = { %s, source: \"monobank\" };" % ", ".join(got[k] for k in ("usd", "eur") if k in got))
 ' 2>/dev/null)
   fi
   if [ -z "$out" ]; then
