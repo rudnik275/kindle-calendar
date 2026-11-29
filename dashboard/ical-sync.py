@@ -219,7 +219,10 @@ def main():
         log("жоден календар не відповів — лишаємо попередній local-data.js")
         return 1
 
-    events = dedupe(sorted(relevant(events, now), key=lambda e: e["start"]))[:MAX_EVENTS]
+    # назва — другий ключ: порядок подій з однаковим стартом (дві «на весь
+    # день» в одну дату) від recurring_ical_events не гарантований, і без
+    # нього вони мінялися місцями між синками
+    events = dedupe(sorted(relevant(events, now), key=lambda e: (e["start"], e["title"])))[:MAX_EVENTS]
     tmp = args.out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(render_js(events, args.tz))
