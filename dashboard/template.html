@@ -13,6 +13,11 @@
   на Arial: вони метрично однакові, тож переноси на маку й на NAS збігаються.
 
   Незмінне: розташування тижневої стрічки (центри CX, верх 482).
+  Дата й день тижня окремо не пишуться — їх показує стрічка тижня; зверху
+  лише місяць (називний відмінок).
+
+  ЧЕРНЕТКА: три варіанти блоку подій, ?v=a|b|c (дефолт a) — після вибору
+  лишиться один.
   Дані: local-data.js (події), local-weather.js, local-rates.js. Рендер: ./render.sh.
 -->
 <style>
@@ -20,37 +25,52 @@
 html,body { width:800px; height:600px; overflow:hidden; background:#fff; color:#000; }
 body { font-family:'Liberation Sans',Arial,Helvetica,sans-serif; position:relative; }
 .num { font-variant-numeric:tabular-nums; }
+.clamp2 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.clamp3 { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.one { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
-/* ── зараз: годинник | день тижня + дата ── */
+/* ── верх: годинник | місяць;  курс | погода ── */
 .clock { position:absolute; left:20px; top:8px; font-size:132px; font-weight:700;
   line-height:1; letter-spacing:-2px; }
-.date  { position:absolute; left:404px; top:24px; }
-.date .wd { font-size:56px; font-weight:700; line-height:1.05; }
-.date .dm { font-size:44px; line-height:1.15; }
-
-/* ── погода | курс ── */
-.temp { position:absolute; left:22px; top:170px; white-space:nowrap; }
-.rate { position:absolute; left:404px; top:170px; white-space:nowrap; }
+/* місяць стоїть на одній базовій лінії з цифрами годинника */
+.month { position:absolute; left:404px; top:59px; font-size:72px; font-weight:700; line-height:1; }
+.rate  { position:absolute; left:22px;  top:170px; white-space:nowrap; }
+.temp  { position:absolute; left:404px; top:170px; white-space:nowrap; }
 .temp b, .rate b { font-size:48px; font-weight:700; line-height:1; }
 .temp span { font-size:30px; margin-left:14px; }
 
-.rule { position:absolute; left:20px; right:20px; top:238px; border-top:2px solid #000; }
+/* ── блок подій: x 20–780, y 246–458 (8px до плашки «сьогодні» на 478) ── */
+.events { position:absolute; left:20px; width:760px; top:246px; height:212px; overflow:hidden; }
 
-/* ── події: до 4 рядків між лінією і тижнем ──
-   Висота блоку закінчується на 458 — 8px до плашки «сьогодні» (478).
-   overflow:hidden — страховка; що вміщати, вирішує fit(). */
-.events { position:absolute; left:20px; right:20px; top:246px; height:212px; overflow:hidden; }
-.evr { display:grid; grid-template-columns:110px 96px 1fr; align-items:baseline;
-  font-size:30px; line-height:36px; padding:7px 0; }
-.evr + .evr { border-top:1px solid #000; }
-.evr .d, .evr .t { font-weight:700; white-space:nowrap; }
-.evr .what { min-width:0; }
-.evr .name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.evr .sub { font-size:24px; line-height:28px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-/* Ступені ущільнення fit(): .tight — назва в один рядок (хвіст «…»);
-   .nosub — без локації. */
-.events.tight .name { display:block; white-space:nowrap; text-overflow:ellipsis; }
-.events.nosub .sub { display:none; }
+/* A — картки 2×2: велике число дня, як листок календаря */
+.va { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:100px 100px; gap:12px 16px; }
+.va .tile { border:2px solid #000; display:flex; overflow:hidden; }
+.va .dt { width:84px; flex:none; border-right:2px solid #000; text-align:center;
+  display:flex; flex-direction:column; justify-content:center; }
+.va .dt .w { font-size:18px; font-weight:700; letter-spacing:.06em; }
+.va .dt .n { font-size:50px; font-weight:700; line-height:1; }
+.va .dt .m { font-size:16px; font-weight:700; letter-spacing:.06em; }
+.va .body { padding:8px 12px; min-width:0; font-size:26px; line-height:30px; }
+.va .body .tm { font-weight:700; }
+.va .tile.now { background:#000; color:#fff; }
+.va .tile.now .dt { border-right-color:#fff; }
+
+/* B — найближча подія крупно, наступні три колонками */
+.vb .hero { height:104px; border-bottom:2px solid #000; }
+.vb .hero .lb { font-size:28px; font-weight:700; line-height:34px; }
+.vb .hero .ti { font-size:48px; font-weight:700; line-height:58px; }
+.vb .rest { display:grid; grid-template-columns:repeat(3,1fr); gap:0 20px; padding-top:10px; }
+.vb .rest .lb { font-size:24px; font-weight:700; line-height:30px; }
+.vb .rest .ti { font-size:26px; line-height:30px; }
+
+/* C — колонки по днях */
+.vc { display:grid; grid-template-columns:repeat(3,1fr); gap:0 20px; }
+.vc .col { height:212px; overflow:hidden; }
+.vc .hd { font-size:32px; font-weight:700; line-height:40px; border-bottom:2px solid #000;
+  padding-bottom:4px; margin-bottom:8px; white-space:nowrap; }
+.vc .ev { font-size:26px; line-height:30px; margin-bottom:8px; }
+.vc .ev b { font-weight:700; }
+.vc .col.tight .ev { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
 /* ── тиждень: координати як у v2, не чіпати ── */
 .week { position:absolute; left:0; top:482px; width:800px; height:112px; }
@@ -65,10 +85,9 @@ body { font-family:'Liberation Sans',Arial,Helvetica,sans-serif; position:relati
 <body>
 
 <div class="clock num" id="clock">--:--</div>
-<div class="date"><div class="wd" id="wd"></div><div class="dm" id="dm"></div></div>
-<div class="temp num" id="temp"></div>
+<div class="month" id="month"></div>
 <div class="rate num" id="rate"></div>
-<div class="rule"></div>
+<div class="temp num" id="temp"></div>
 <div class="events" id="events"></div>
 <div class="week" id="week"></div>
 
@@ -77,12 +96,14 @@ body { font-family:'Liberation Sans',Arial,Helvetica,sans-serif; position:relati
 <script src="local-rates.js"></script>
 <script>
 (function () {
-  const DAYS_CAP = ['Неділя','Понеділок','Вівторок','Середа','Четвер','Пʼятниця','Субота'];
   const ABBR = ['ПН','ВТ','СР','ЧТ','ПТ','СБ','НД'];
   const ABBR_SUN = ['НД','ПН','ВТ','СР','ЧТ','ПТ','СБ'];
-  const MONTHS_GEN = ['січня','лютого','березня','квітня','травня','червня',
-                      'липня','серпня','вересня','жовтня','листопада','грудня'];
+  const MONTHS = ['Січень','Лютий','Березень','Квітень','Травень','Червень',
+                  'Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
+  const MONTHS_AB = ['СІЧ','ЛЮТ','БЕР','КВІ','ТРА','ЧЕР','ЛИП','СЕР','ВЕР','ЖОВ','ЛИС','ГРУ'];
+  const V = (new URLSearchParams(location.search).get('v') || 'a').toLowerCase();
   const now = new Date();
+  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const pad = n => String(n).padStart(2,'0');
   const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const $ = id => document.getElementById(id);
@@ -90,8 +111,12 @@ body { font-family:'Liberation Sans',Arial,Helvetica,sans-serif; position:relati
   const deg = v => { const r = Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r) + '°'; };
 
   $('clock').textContent = pad(now.getHours()) + ':' + pad(now.getMinutes());
-  $('wd').textContent = DAYS_CAP[now.getDay()];
-  $('dm').textContent = now.getDate() + ' ' + MONTHS_GEN[now.getMonth()];
+  $('month').textContent = MONTHS[now.getMonth()];
+
+  // курс долара в обмінниках Києва — local-rates.js: купівля / продаж
+  const r = window.DASH_RATES && window.DASH_RATES.usd;
+  if (r && typeof r.buy === 'number' && typeof r.sell === 'number')
+    $('rate').innerHTML = '<b>$ ' + r.buy.toFixed(2) + ' / ' + r.sell.toFixed(2) + '</b>';
 
   // погода — local-weather.js (Open-Meteo, live-push.sh); без даних рядка нема
   const w = window.DASH_WEATHER;
@@ -102,36 +127,65 @@ body { font-family:'Liberation Sans',Arial,Helvetica,sans-serif; position:relati
     $('temp').innerHTML = html;
   }
 
-  // курс долара в обмінниках Києва — local-rates.js: купівля / продаж
-  const r = window.DASH_RATES && window.DASH_RATES.usd;
-  if (r && typeof r.buy === 'number' && typeof r.sell === 'number')
-    $('rate').innerHTML = '<b>$ ' + r.buy.toFixed(2) + ' / ' + r.sell.toFixed(2) + '</b>';
-
-  // події: «ПН 30 | 07:30 | назва». Порожній день лишається порожнім
-  // (рішення 2026-08-28 — без заглушки «подій немає»).
-  const evs = ((window.DASH_DATA && window.DASH_DATA.events) || []).slice(0, 4);
-  const rows = evs.map(e => {
+  // ── події ──
+  // Порожній день лишається порожнім (рішення 2026-08-28 — без заглушки).
+  const evs = ((window.DASH_DATA && window.DASH_DATA.events) || []).map(e => {
     const d = new Date(e.start.slice(0,10) + 'T00:00');
-    return '<div class="evr"><span class="d">' + ABBR_SUN[d.getDay()] + ' ' + d.getDate() + '</span>' +
-      '<span class="t num">' + (e.allDay ? '' : e.start.slice(11,16)) + '</span>' +
-      '<div class="what"><div class="name">' + esc(e.title) + '</div>' +
-      (e.sub ? '<div class="sub">' + esc(e.sub) + '</div>' : '') + '</div></div>';
+    const diff = Math.round((d - today0) / 864e5);
+    const otherMonth = d.getMonth() !== now.getMonth();
+    return {
+      d, diff, title: esc(e.title), sub: e.sub ? esc(e.sub) : '',
+      time: e.allDay ? '' : e.start.slice(11,16),
+      wd: ABBR_SUN[d.getDay()], dn: d.getDate(), mo: otherMonth ? MONTHS_AB[d.getMonth()] : '',
+      // «Сьогодні» / «Завтра» / «СБ 12» / «СБ 12 ГРУ»
+      label: diff === 0 ? 'Сьогодні' : diff === 1 ? 'Завтра'
+        : ABBR_SUN[d.getDay()] + ' ' + d.getDate() + (otherMonth ? ' ' + MONTHS_AB[d.getMonth()] : ''),
+    };
   });
-  // fit(): спершу максимум подій, потім мінімум ущільнення — назви до 2
-  // рядків → в один рядок → без локацій → на одну подію менше.
   const evEl = $('events');
-  const LEVELS = ['', 'tight', 'tight nosub'];
-  function fit() {
-    for (let n = rows.length; n >= 1; n--) {
-      for (const lvl of LEVELS) {
-        evEl.className = 'events ' + lvl;
-        evEl.innerHTML = rows.slice(0, n).join('');
-        if (evEl.scrollHeight <= evEl.clientHeight) return;
+
+  if (V === 'b') {
+    // B: найближча — крупно; три наступні — колонками
+    const [h, ...rest] = evs;
+    if (h) {
+      evEl.className = 'events vb';
+      evEl.innerHTML =
+        '<div class="hero"><div class="lb num">' + h.label + (h.time ? ' · ' + h.time : '') + '</div>' +
+        '<div class="ti one">' + h.title + '</div></div>' +
+        '<div class="rest">' + rest.slice(0, 3).map(e =>
+          '<div><div class="lb num one">' + e.label + (e.time ? ' · ' + e.time : '') + '</div>' +
+          '<div class="ti clamp2">' + e.title + '</div></div>').join('') + '</div>';
+    }
+  } else if (V === 'c') {
+    // C: колонки по днях — події одного дня під одним заголовком
+    const groups = [];
+    for (const e of evs) {
+      const g = groups[groups.length - 1];
+      if (g && g.diff === e.diff) g.items.push(e); else groups.push({ diff: e.diff, label: e.label, items: [e] });
+    }
+    evEl.className = 'events vc';
+    evEl.innerHTML = groups.slice(0, 3).map(g =>
+      '<div class="col"><div class="hd num">' + g.label + '</div>' +
+      g.items.map(e => '<div class="ev clamp2">' + (e.time ? '<b class="num">' + e.time + '</b> ' : '') +
+        e.title + '</div>').join('') + '</div>').join('');
+    // колонка не вміщається → назви в один рядок → прибираємо останні події
+    for (const col of evEl.querySelectorAll('.col')) {
+      if (col.scrollHeight > col.clientHeight) col.classList.add('tight');
+      let evsIn = col.querySelectorAll('.ev');
+      while (col.scrollHeight > col.clientHeight && evsIn.length > 1) {
+        evsIn[evsIn.length - 1].remove(); evsIn = col.querySelectorAll('.ev');
       }
     }
+  } else {
+    // A: картки 2×2; подія сьогодні — інверсна
+    evEl.className = 'events va';
+    evEl.innerHTML = evs.slice(0, 4).map(e =>
+      '<div class="tile' + (e.diff === 0 ? ' now' : '') + '">' +
+      '<div class="dt"><div class="w">' + e.wd + '</div><div class="n num">' + e.dn + '</div>' +
+      (e.mo ? '<div class="m">' + e.mo + '</div>' : '') + '</div>' +
+      '<div class="body">' + (e.time ? '<div class="tm num">' + e.time + '</div>' : '') +
+      '<div class="ti ' + (e.time ? 'clamp2' : 'clamp3') + '">' + e.title + '</div></div></div>').join('');
   }
-  fit();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 
   // тиждень пн–нд — ті самі центри, що в v2
   const CX = [108, 195, 282, 369, 456, 543, 630];
