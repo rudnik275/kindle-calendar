@@ -13,6 +13,7 @@ local-data.js, тож нова подія доїжджає на екран за 
 """
 import argparse
 import datetime as dt
+import html
 import json
 import os
 import re
@@ -50,6 +51,33 @@ _DROP = re.compile(
 def clean(text):
     """Прибирає те, що шрифти дашборда не намалюють, і чистить пробіли."""
     return re.sub(r"\s{2,}", " ", _DROP.sub("", text)).strip(" -–—·•\t")
+
+
+# Опис події (DESCRIPTION) Google віддає по-різному: простим текстом, HTML
+# (якщо опис форматували у вебі — <br>, <b>, <a href>, <ul><li>) і з блоком
+# запрошення Google Meet після маркера «-::~:~::~». На e-ink це шум, як і
+# посилання. Шаблон показує лише шматок, тож довше DESC_MAX не тягнемо.
+DESC_MAX = 240
+_MEET = re.compile(r"-::~:~::~.*", re.S)
+_BREAK = re.compile(r"<\s*(?:br|/p|/div|/li|li|/h\d)\b[^>]*>", re.I)
+_TAG = re.compile(r"<[^>]+>")
+_URL = re.compile(r"(?:https?://|www\.)\S+", re.I)
+
+
+def clean_desc(raw, title=""):
+    """DESCRIPTION -> один рядок простого тексту; рядки опису — через « · »."""
+    plain = _MEET.sub("", raw)
+    plain = _TAG.sub("", _BREAK.sub("\n", plain))
+    plain = _URL.sub("", html.unescape(plain))
+    text = ""
+    for p in filter(None, (clean(ln) for ln in plain.splitlines())):
+        # «Купити:» + список → «Купити: молоко · хліб», без « · » після двокрапки
+        text = (text + (" " if text.endswith(":") else " · ") + p) if text else p
+    if text == title:
+        return ""
+    if len(text) > DESC_MAX:
+        text = text[:DESC_MAX].rsplit(" ", 1)[0].rstrip(" ,.;:·") + "…"
+    return text
 
 
 def read_urls(path):
@@ -94,6 +122,7 @@ def collect(raw, tz, since, until):
             "allDay": all_day,
             "title": title,
             "sub": sub[0] if sub else "",
+            "desc": clean_desc(str(ev.get("DESCRIPTION") or ""), title),
             "_end": end_dt,
         })
     return out
@@ -133,9 +162,10 @@ def render_js(events, tz_name):
         "  events: [",
     ]
     for e in events:
-        row = {k: e[k] for k in ("start", "allDay", "title", "sub")}
-        if not row["sub"]:
-            del row["sub"]
+        row = {k: e[k] for k in ("start", "allDay", "title", "sub", "desc")}
+        for k in ("sub", "desc"):
+            if not row[k]:
+                del row[k]
         lines.append("    " + json.dumps(row, ensure_ascii=False) + ",")
     lines += ["  ]", "};", ""]
     return "\n".join(lines)

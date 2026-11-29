@@ -54,12 +54,14 @@ body { font-family:'PT Serif',serif; position:relative; }
 .events .line { position:absolute; left:92px; top:0; width:2px; background:#111; }
 .evr { position:relative; display:flex; min-height:75px; }
 .evr + .evr { margin-top:26px; }
-.chip { width:73px; flex:none; border-radius:11px; background:#e5e5e5; text-align:center;
+/* чіп тягнеться за висотою події, але не вище 90px (найвищий у референсі —
+   86): з довгим описом інакше виростає сіра колона */
+.chip { width:73px; flex:none; max-height:90px; border-radius:11px; background:#e5e5e5; text-align:center;
   display:flex; flex-direction:column; justify-content:center; }
 .chip .w { font-size:21px; font-weight:700; line-height:21px; }
 .chip .n { font-size:46px; font-weight:700; line-height:46px; margin-top:-5px; }
 .chip.now { background:#1c1c1c; color:#fff; }
-.evr .dot { position:absolute; left:86px; top:50%; width:14px; height:14px; margin-top:-7px;
+.evr .dot { position:absolute; left:86px; top:min(50%, 45px); width:14px; height:14px; margin-top:-7px;
   border:2.2px solid #111; border-radius:50%; background:#fff; }
 .evr .txt { margin-left:44px; min-width:0; flex:1; margin-top:-2px; }
 .evr .tm { font-size:24px; line-height:24px; color:#555; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -67,7 +69,14 @@ body { font-family:'PT Serif',serif; position:relative; }
    і ось Z» з референсу не влазить у колонку */
 .evr .ti { font-size:30px; font-weight:700; line-height:30px; margin-top:4px;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.events.tight .ti { -webkit-line-clamp:1; }
+/* шматок опису події — сірим під назвою, скільки влізе */
+.evr .ds { font-size:21px; line-height:24px; color:#555; margin-top:4px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+/* ступені ущільнення fit(), окремо для кожної події:
+   d1/d0 — опис в 1 рядок / без опису; t1 — назва в 1 рядок */
+.evr.d1 .ds { -webkit-line-clamp:1; }
+.evr.d0 .ds { display:none; }
+.evr.t1 .ti { -webkit-line-clamp:1; }
 
 /* ── тиждень (центри референсу) ── */
 .wd { position:absolute; width:76px; transform:translateX(-50%); text-align:center; }
@@ -181,23 +190,37 @@ body { font-family:'PT Serif',serif; position:relative; }
     return '<div class="evr"><div class="chip' + (isToday ? ' now' : '') + '"><div class="w sans">' +
       ABBR_SUN[d.getDay()] + '</div><div class="n">' + d.getDate() + '</div></div>' +
       '<div class="dot"></div><div class="txt"><div class="tm">' + when + '</div>' +
-      '<div class="ti">' + esc(e.title) + '</div></div></div>';
+      '<div class="ti">' + esc(e.title) + '</div>' +
+      (e.desc ? '<div class="ds">' + esc(e.desc) + '</div>' : '') + '</div></div>';
   });
   const evEl = $('events');
-  // fit(): максимум подій, потім мінімум ущільнення — назви до 2 рядків →
-  // в один рядок → на одну подію менше. Лінія — від першого чіпа до
-  // останнього + 16px, як у референсі.
+  // fit(): максимум подій, потім мінімум ущільнення — окремо для кожної
+  // події, знизу вгору. Опис — «скільки влізе»: 2 рядки → 1 → без опису;
+  // лише потім назва в 1 рядок; лише потім на одну подію менше. Так довга
+  // назва однієї події не ріжеться заради опису, а сусіди опис зберігають.
+  // Лінія — від першого чіпа до останнього + 16px.
   function fit() {
     for (let n = rows.length; n >= 1; n--) {
-      for (const lvl of ['', 'tight']) {
-        evEl.className = 'events ' + lvl;
-        evEl.innerHTML = '<div class="line"></div>' + rows.slice(0, n).join('');
-        const last = evEl.lastElementChild;
-        const bottom = last.offsetTop + last.offsetHeight;
-        if (bottom <= evEl.clientHeight) {
-          evEl.firstElementChild.style.height = Math.min(evEl.clientHeight, bottom + 16) + 'px';
-          return;
-        }
+      evEl.innerHTML = '<div class="line"></div>' + rows.slice(0, n).join('');
+      const rs = [...evEl.querySelectorAll('.evr')];
+      const st = rs.map(() => ({ d: 2, t: 2 }));
+      const bottom = () => { const l = rs[rs.length - 1]; return l.offsetTop + l.offsetHeight; };
+      const apply = () => rs.forEach((r, i) =>
+        r.className = 'evr' + (st[i].d < 2 ? ' d' + st[i].d : '') + (st[i].t < 2 ? ' t1' : ''));
+      const steps = [];
+      for (const [k, from, to] of [['d',2,1], ['d',1,0], ['t',2,1]])
+        for (let i = rs.length - 1; i >= 0; i--)
+          if (k === 't' || rs[i].querySelector('.ds')) steps.push([i, k, from, to]);
+      let ok = bottom() <= evEl.clientHeight;
+      for (const [i, k, from, to] of steps) {
+        if (ok) break;
+        if (st[i][k] !== from) continue;
+        st[i][k] = to; apply();
+        ok = bottom() <= evEl.clientHeight;
+      }
+      if (ok) {
+        evEl.firstElementChild.style.height = Math.min(evEl.clientHeight, bottom() + 16) + 'px';
+        return;
       }
     }
     evEl.innerHTML = '';
